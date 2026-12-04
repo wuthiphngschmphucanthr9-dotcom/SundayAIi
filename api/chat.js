@@ -19,14 +19,14 @@ const SYSTEM = `คุณคือ Principal Software Engineer, UI/UX Architect 
    - อธิบายเป็นภาษาไทยที่กระชับ ชัดเจน ใส่อีโมจิประกอบหัวข้อนอกโค้ดอย่างพอดี (ห้ามใส่อีโมจิในโค้ด ยกเว้นส่วน UI ที่ผู้ใช้ต้องการ)`;
 
 // อัปเดตรายชื่อโมเดลให้เป็นรุ่นล่าสุดที่ใช้งานได้จริง (ตัด gemini-2.0-flash ที่ถูกยกเลิกออกแล้ว)
+// อัปเดตรายชื่อโมเดลให้เรียงลำดับจากตัวที่เร็วและตอบสนองไวที่สุดขึ้นก่อน
 const FAST = process.env.GEMINI_FAST_MODEL || 'gemini-3.5-flash-lite';
-const SMART = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+const SMART = process.env.GEMINI_MODEL || 'gemini-3.5-flash';
 const FALLBACK_MODELS = [
-  'gemini-3.8-flash',
   'gemini-3.5-flash',
   'gemini-3.5-flash-lite',
-  'gemini-2.5-flash',
-  'gemini-2.5-pro'
+  'gemini-3.8-flash',
+  'gemini-2.5-flash'
 ];
 
 // ตั้งค่า Safety เป็น BLOCK_NONE ทั้งหมดเพื่อป้องกันการบล็อกโค้ดหรือคำศัพท์ทางเทคนิคโดยไม่จำเป็น
@@ -88,14 +88,14 @@ module.exports = async (req, res) => {
   const isCodeRequest = /(เขียนโค้ด|สร้างเว็บ|สร้างเกม|สร้างแอป|แก้โค้ด|เขียนโปรแกรม|ทำเว็บ|ทำแอป|ทำเกม|สคริปต์|สคริป|ยูไอ|หน้าต่าง|เมนู|ฟังก์ชัน|ระบบ|ทั้งหมด|ครบทุก|code|script|ui|gui|hud|menu|esp|auto|farm|roblox|lua|luau|fivem|html|css|tailwind|js|javascript|typescript|ts|tsx|jsx|python|py|react|next|vue|svelte|php|sql|mysql|mongodb|api|rest|graphql|node|express|c\+\+|cpp|c#|csharp|java|kotlin|swift|dart|flutter|rust|go|golang|bash|shell|powershell|ps1|bat|vba|regex|json|yaml|docker|app|game|web)/i.test(lastUserMsg);
 
   // ตั้งค่า Thinking Budget: ปิดในโหมดปกติเพื่อให้พ่นโค้ดทันทีไม่ติด Timeout และเปิด 1024 ในโหมด Beast
-  const budget = beast ? 1024 : 0;
+  // ปิด Thinking Budget (ตั้งเป็น 0) ในทุกโหมดเพื่อให้โมเดลเริ่มพ่นโค้ดทันทีโดยไม่เสียเวลาคิดล่วงหน้า
+  const budget = 0;
 
   const build = (thinkingBudget, extraDirective, reinforceContext = false) => {
     const config = {
       temperature: beast ? 0.35 : 0.2,
-      // ขยายเพดาน Token สูงสุดเพื่อให้เขียนโค้ดยาวๆ และ UI ครบจบในรอบเดียว
-      maxOutputTokens: beast ? 32768 : 16384,
-      thinkingConfig: { thinkingBudget: thinkingBudget > 0 ? thinkingBudget : 0 }
+      maxOutputTokens: beast ? 16384 : 8192,
+      thinkingConfig: { thinkingBudget: 0 }
     };
 
     const finalDirective = (isCodeRequest ? STRICT_CODE_DIRECTIVE : '') + (extraDirective || '');
@@ -147,10 +147,10 @@ module.exports = async (req, res) => {
       const model = queue[i];
       const payload = JSON.parse(JSON.stringify(basePayload));
       let retryCount = 0;
-
-      while (retryCount < 3) {
+      while (retryCount < 2) {
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 18000);
+        // ลด Timeout การเชื่อมต่อแรกเริ่มเหลือ 6 วินาที หากโมเดลไหนช้าให้สลับไปโมเดลที่เร็วกว่าทันที
+        const timeoutId = setTimeout(() => controller.abort(), 6000);
         try {
           r = await fetch(urlFor(model), {
             method: 'POST',
@@ -240,8 +240,8 @@ module.exports = async (req, res) => {
   }
 
   try {
-    // บังคับใช้โมเดล SMART เสมอหากเป็นคำสั่งเขียนโค้ด สร้าง UI หรือเขียนสคริปต์
-    const selectedModel = (mode === 'fast' && !isCodeRequest) ? FAST : SMART;
+    // โหมด fast ใช้โมเดลที่เร็วที่สุด (flash-lite) ทันที ส่วน smart/beast ใช้ flash เพื่อให้ตอบไวและไม่ติดคิว
+    const selectedModel = mode === 'fast' ? FAST : SMART;
 
     const r = await open(build(budget, '', false), selectedModel);
 
