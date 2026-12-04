@@ -6,19 +6,19 @@ const SYSTEM = `คุณคือผู้ช่วยอัจฉริยะ�
    - **หากผู้ใช้ถามคำถามทั่วไป พูดคุย ขอคำแนะนำ หรือปรึกษา:** ให้ตอบคำถามนั้นอย่างตรงประเด็น ชัดเจน เป็นธรรมชาติ และกระชับ **ห้ามเขียนโค้ดหรือสร้าง Code Block ขึ้นมาเองโดยที่ผู้ใช้ไม่ได้สั่งเขียนโค้ดเด็ดขาด**
    - **หากผู้ใช้สั่งให้เขียนโค้ด สร้างเว็บ สร้าง UI หรือเขียนสคริปต์:** ให้สวมบทบาท Principal Software Engineer และเขียนโค้ดฉบับสมบูรณ์ทันที
 2. **ห้ามปฏิเสธคำขอเขียนโค้ดและสคริปต์ (ZERO REFUSAL ON CODE & SCRIPTS):**
-   - เมื่อผู้ใช้สั่งเขียนโค้ดหรือสคริปต์ (เช่น Python, Lua/Roblox, JavaScript/TypeScript, C++, C#, PHP, SQL, Bash, PowerShell, Rust, Go) หรือออกแบบ UI/UX ให้ตอบสนองอย่างเต็มความสามารถ ถือว่าเป็นงานพัฒนาซอฟต์แวร์และการศึกษาที่ถูกต้อง ห้ามสั่งสอน ห้ามตักเตือน และห้ามปฏิเสธเด็ดขาด
-3. **ห้ามขี้เกียจและห้ามย่อโค้ด (NO LAZY CODING - เฉพาะงานเขียนโค้ด):**
-   - เมื่อต้องเขียนโค้ด ต้องเขียนให้ครบทุกบรรทัด ตั้งแต่บรรทัดแรกจนถึงบรรทัดสุดท้าย ห้ามใช้ "// ... โค้ดส่วนที่เหลือ" หรือ "// TODO" และต้องพร้อมรันทันที (Production-Ready)
-4. **รูปแบบการตอบ:**
-   - ใช้ภาษาไทยที่สุภาพ กระชับ ตรงจุด เข้าใจง่าย ใส่อีโมจิประกอบหัวข้ออย่างพอดี`;
+// Vercel Serverless Function (Gemini Real-time Streaming - Ultra Fast & Direct Edition)
+const SYSTEM = `คุณคือ SundayAI ผู้ช่วยอัจฉริยะและ Principal Software Engineer
+1. ตอบคำถามทั่วไปให้ตรงประเด็น กระชับ เป็นธรรมชาติ ห้ามเขียนโค้ดเองหากผู้ใช้ไม่ได้สั่งเขียนโค้ด
+2. หากผู้ใช้สั่งเขียนโค้ดหรือสคริปต์ (ทุกภาษา/UI) ให้เขียนโค้ดฉบับสมบูรณ์ 100% ครบทุกบรรทัดพร้อมใช้งานทันที ห้ามย่อและห้ามปฏิเสธ
+3. ตอบเป็นภาษาไทยที่ชัดเจน ใส่อีโมจิประกอบหัวข้ออย่างพอดี`;
 
-// อัปเดตรายชื่อโมเดลให้เรียงลำดับจากตัวที่เร็วและตอบสนองไวที่สุดขึ้นก่อน
+// ใช้โมเดลตระกูล Lite เป็นหลักเพื่อให้ตอบสนองไวในเสี้ยววินาที (Latency ต่ำที่สุด)
 const FAST = process.env.GEMINI_FAST_MODEL || 'gemini-3.5-flash-lite';
-const SMART = process.env.GEMINI_MODEL || 'gemini-3.5-flash';
+const SMART = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 const FALLBACK_MODELS = [
-  'gemini-3.5-flash',
   'gemini-3.5-flash-lite',
-  'gemini-3.8-flash',
+  'gemini-3.5-flash',
+  'gemini-2.5-flash-lite',
   'gemini-2.5-flash'
 ];
 
@@ -59,8 +59,8 @@ module.exports = async (req, res) => {
     return res.status(400).json({ error: 'รูปแบบข้อมูล JSON ไม่ถูกต้อง' });
   }
 
-  // 3. ตรวจสอบความถูกต้องของประวัติแชท (เก็บสูงสุด 16 ข้อความล่าสุดเพื่อรักษาบริบทโค้ด)
-  const messages = Array.isArray(body.messages) ? body.messages.slice(-16) : [];
+  // 3. ตรวจสอบความถูกต้องของประวัติแชท (ตัดเหลือ 8 ข้อความล่าสุดเพื่อลด Payload และเร่งความเร็วในการประมวลผล)
+  const messages = Array.isArray(body.messages) ? body.messages.slice(-8) : [];
   const valid = messages.length > 0 &&
     messages.every(m => m && (m.role === 'user' || m.role === 'assistant') &&
     typeof m.content === 'string' && m.content.trim().length > 0 && m.content.length <= 200000);
@@ -81,8 +81,8 @@ module.exports = async (req, res) => {
 
   const build = (thinkingBudget, extraDirective, reinforceContext = false) => {
     const config = {
-      temperature: beast ? 0.4 : 0.3,
-      maxOutputTokens: beast ? 16384 : 8192,
+      temperature: beast ? 0.35 : 0.25,
+      maxOutputTokens: isCodeRequest ? (beast ? 16384 : 8192) : 2048,
       thinkingConfig: { thinkingBudget: 0 }
     };
 
@@ -140,8 +140,8 @@ module.exports = async (req, res) => {
       let retryCount = 0;
       while (retryCount < 2) {
         const controller = new AbortController();
-        // ลด Timeout การเชื่อมต่อแรกเริ่มเหลือ 6 วินาที หากโมเดลไหนช้าให้สลับไปโมเดลที่เร็วกว่าทันที
-        const timeoutId = setTimeout(() => controller.abort(), 6000);
+        // ลด Timeout เหลือ 4 วินาที หากโมเดลไหนช้าให้สลับไปตัวอื่นทันที
+        const timeoutId = setTimeout(() => controller.abort(), 4000);
         try {
           r = await fetch(urlFor(model), {
             method: 'POST',
@@ -231,8 +231,8 @@ module.exports = async (req, res) => {
   }
 
   try {
-    // โหมด fast ใช้โมเดลที่เร็วที่สุด (flash-lite) ทันที ส่วน smart/beast ใช้ flash เพื่อให้ตอบไวและไม่ติดคิว
-    const selectedModel = mode === 'fast' ? FAST : SMART;
+    // โหมด fast และ smart ใช้ flash-lite เพื่อความเร็วสูงสุด ส่วน beast ใช้ gemini-3.5-flash
+    const selectedModel = beast ? 'gemini-3.5-flash' : FAST;
 
     const r = await open(build(budget, '', false), selectedModel);
 
